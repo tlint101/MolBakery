@@ -1,0 +1,84 @@
+[project]
+name = "molbakery"
+version = "0.0.1"
+description = "Generate molecules, straight from the oven."
+authors = [{ name = "Tony Eight Lin" }]
+requires-python = ">=3.12"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = [
+    "cheminformatics",
+    "drug-discovery",
+    "molecular-generation",
+    "decoys",
+    "SAFE",
+    "mlx",
+    "pytorch",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+dependencies = [
+    "pandas>=2.3.3",
+    "numpy>=2.4.0",
+    "rdkit>=2025.9.3",
+    "tqdm>=4.67.1",
+    "safe-mol>=0.2.1",
+    "tokenizers>=0.22.2,<1.0.0",
+    "huggingface-hub>=0.24.0",
+    "pyyaml>=6.0.3",
+    "datamol>=0.12.5",
+    "matplotlib>=3.11.2",
+    "scikit-learn>=1.9.1",
+    "pyarrow>=18.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/tlint101/MolBakery"
+Repository = "https://github.com/tlint101/MolBakery"
+Issues = "https://github.com/tlint101/MolBakery/issues"
+
+[project.optional-dependencies]
+mlx = [
+    "mlx>=0.31.0 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx[cuda12]>=0.31.0 ; sys_platform == 'linux'",
+    "mlx-mol-cluster ; (sys_platform == 'darwin' and platform_machine == 'arm64') or sys_platform == 'linux'",
+]
+mlx-cuda13 = [
+    "mlx>=0.31.0 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx[cuda13]>=0.31.0 ; sys_platform == 'linux'",
+    "mlx-mol-cluster ; (sys_platform == 'darwin' and platform_machine == 'arm64') or sys_platform == 'linux'",
+]
+torch = [
+    "torch>=2.2.0",
+    "safetensors>=0.4.0",
+]
+
+[project.scripts]
+molbakery-train = "molbakery.train:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mols2grid>=2.2.0",
+    "jupyter>=1.1.1,<2.0.0",
+    "ipykernel>=7.1.0,<8.0.0",
+    "mlx-vis>=0.7.0",
+    "seaborn>=0.13.2",
+    "transformers==4.57.6",
+]
+
+[tool.uv.build-backend]
+module-name = ["molbakery"]
+module-root = ""
+source-exclude = ["**/.DS_Store"]
+wheel-exclude = ["**/.DS_Store"]
