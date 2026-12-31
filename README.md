@@ -7,14 +7,16 @@
 [![Tests](https://img.shields.io/github/actions/workflow/status/tlint101/MolBakery/test.yml?style=flat-square&label=tests)](https://github.com/tlint101/MolBakery/actions/workflows/test.yml)
 
 # MolBakery
+
 **Generate molecules, straight from the oven.**
 
-`MolBakery` is a Python program for autoregressive molecular generation using SAFE Transformers. MolBakery supports: 
+`MolBakery` is a Python program for autoregressive molecular generation using SAFE Transformers. MolBakery supports:
 
 - **De novo generation** (`bake()`) — generate drug-like molecules.
 - **Fragment linking** (`assemble()`) — generate a linker between two wildcard fragments.
 - **Scaffold decoration** (`decorate()`) — scaffold decoration at arbitrary `*` attachment points.
 - **Decoy generation** (`char()`) — generate property-matched decoys.
+- **High-Similarity analogs** (`proof()`) - generate high-similarity analogs for model assessment.
 
 MolBakery supports both **MLX** and **PyTorch** using **100% cross-compatible `.safetensors` weights**.
 
@@ -25,22 +27,25 @@ MolBakery supports both **MLX** and **PyTorch** using **100% cross-compatible `.
 The project requires Python ≥ 3.12 and is installable using pip installation.
 
 By default, the **package is backend-free**. Users should specify the backend during installation as follows:
-| Environment | Command | Notes |
-|---|---|---|
-| Apple Silicon with Linux CUDA 12 support | `pip install "molbakery[mlx]"` | Installs MLX and `mlx-mol-cluster` for GPU Taylor-Butina clustering |
-| Apple Silicon with Linux CUDA 13 support | `pip install "molbakery[mlx-cuda13]"` | Installs MLX CUDA 13 and `mlx-mol-cluster` |
-| PyTorch (Windows / Linux CUDA / macOS MPS / CPU) | `pip install "molbakery[torch]"` | Installs PyTorch + `safetensors` with **zero `mlx` dependencies**; uses PyTorch for GPU accelerated Taylor-Butina clustering and has optional CPU fallback |
-| Both backends | `pip install "molbakery[mlx,torch]"` | Useful for cross-backend verification |
+
+| Environment                                      | Command                               | Notes                                                                                                                                                      |
+|--------------------------------------------------|---------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Apple Silicon with Linux CUDA 12 support         | `pip install "molbakery[mlx]"`        | Installs MLX and `mlx-mol-cluster` for GPU Taylor-Butina clustering                                                                                        |
+| Apple Silicon with Linux CUDA 13 support         | `pip install "molbakery[mlx-cuda13]"` | Installs MLX CUDA 13 and `mlx-mol-cluster`                                                                                                                 |
+| PyTorch (Windows / Linux CUDA / macOS MPS / CPU) | `pip install "molbakery[torch]"`      | Installs PyTorch + `safetensors` with **zero `mlx` dependencies**; uses PyTorch for GPU accelerated Taylor-Butina clustering and has optional CPU fallback |
+| Both backends                                    | `pip install "molbakery[mlx,torch]"`  | Useful for cross-backend verification                                                                                                                      |
 
 Initial installation of MolBakery without the backend can be done using:
+
 ```bash
 pip install molbakery
 ```
+
 ---
 
 ## Quickstart (Python API)
 
-Examples can also be found in the tutorial directory. 
+Examples can also be found in the tutorial directory.
 
 ```python
 from molbakery import MolBakery, alert
@@ -77,6 +82,18 @@ decoys = model.char(
     save_pool="decoy_pool.parquet",  # save pool for future use 
 )
 
+# 5. high-similarity analogs
+gefetinib = "COC1=C(C=C2C(=C1)N=CN=C2NC3=CC(=C(C=C3)F)Cl)OCCCN4CCOCC4"
+
+analogs = cake.proof(gefitinib,
+                     n_per_cut=5,
+                     batch_size=128,
+                     max_attempts=100,
+                     temp=1,
+                     tanimoto_cutoff=0.5,
+                     slicer="brics",  # or "mmpa"
+                     include_linkers=True)
+
 # Optional filtering using different structural alerts/property rules
 scored = alert(baked, filters=["Ro5", "Veber", "BRENK", "Bredt", "NIBR"])
 ```
@@ -85,7 +102,9 @@ scored = alert(baked, filters=["Ro5", "Veber", "BRENK", "Bredt", "NIBR"])
 
 ## Training CLI
 
-MolBakery provides a unified (MLX or PyTorch) training entrypoint (`molbakery-train` or `python -m molbakery.train`) that supports both CLI flags or YAML configs settings (`CLI > YAML > default` precedence). Example configs can be found in the tutorial directory. 
+MolBakery provides a unified (MLX or PyTorch) training entrypoint (`molbakery-train` or `python -m molbakery.train`)
+that supports both CLI flags or YAML configs settings (`CLI > YAML > default` precedence). Example configs can be found
+in the tutorial directory.
 
 ### Single-Node Pretraining & Fine-Tuning
 
@@ -113,4 +132,5 @@ mpirun --hostfile host/hosts.txt .venv/bin/python -u -m molbakery.train_model --
 
 ## License
 
-Licensed under the **Apache License 2.0** — see [LICENSE](https://github.com/tlint101/MolBakery/blob/main/LICENSE) for details.
+Licensed under the **Apache License 2.0** — see [LICENSE](https://github.com/tlint101/MolBakery/blob/main/LICENSE) for
+details.
