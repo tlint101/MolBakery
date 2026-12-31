@@ -1,6 +1,6 @@
 ![MolBakery-logo](https://raw.githubusercontent.com/tlint101/MolBakery/main/img/MB-logo.png)
 
-[![PyPI](https://img.shields.io/pypi/v/molbakery?style=flat-square&logo=pypi&logoColor=white&label=pypi)](https://pypi.org/project/molbakery/)
+[![PyPI](https://img.shields.io/pypi/v/molbakery?style=flat-square&label=MolBakery)](https://pypi.org/project/molbakery/)
 [![Python Versions](https://img.shields.io/badge/python-3.12+-blue.svg?logo=python&logoColor=white)](https://pypi.org/project/molbakery/)
 [![MLX](https://img.shields.io/badge/MLX-0.31.0+-black?logo=apple&labelColor=gray)](https://github.com/ml-explore/mlx)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.2.0+-EE4C2C.svg?style=flat&logo=pytorch)](https://pytorch.org)
