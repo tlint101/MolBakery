@@ -1,0 +1,41 @@
+# Run: uv run molbakery-train --config config.yaml
+
+# --- setup ---
+backend: "auto"                     # "auto" (defaults to MLX if installed, otherwise PyTorch is used)
+model_dir: "/path/to/dataset_dir"   # must contain tokens.json, train.bin, valid.bin, test.bin
+gpu: true
+seed: 42
+
+# --- model (76M: 6L, 152M: 12L, 304M: 24L) ---
+context_size: 256
+num_layers: 6
+dim: 1024
+num_heads: 16
+
+# --- training ---
+batch_size: 64              # per device; lower + raise grad_accum if VRAM is tight
+grad_accum: 4               # effective batch = batch_size * grad_accum * world_size
+num_iters: 100000           # used when epochs is null
+epochs: 1                   # overrides num_iters when set (set epochs: null to use num_iters)
+learning_rate: 3e-4
+weight_decay: 0.1
+lr_warmup: 200
+dtype: "bfloat16"           # "bfloat16" or "float32" (master weights stay fp32)
+grad_checkpoint: false
+max_train_tokens: null
+
+# --- evaluation ---
+steps_per_report: 100
+steps_per_eval: 5000
+max_eval_batches: 500
+max_test_batches: 5000
+eval_test: true
+patience: null              # set e.g. 5 to enable early stopping
+
+# --- saving / resume ---
+output_dir: null            # defaults to <model_dir>/outputs (creates YYYY-MM-DD_<n> run folders)
+checkpoint_dir: null        # defaults to <run_folder>/checkpoints
+checkpoint_interval: 5000
+max_checkpoints: 2
+finetune_from: null         # path to pretrained .safetensors (reads architecture from header; mutually exclusive with resume_training)
+resume_training: false

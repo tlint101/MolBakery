@@ -1,0 +1,34 @@
+# Run: uv run molbakery-train --config finetune-config.yaml
+
+# --- setup ---
+backend: "auto"                               # "auto" (prefers MLX when installed, otherwise PyTorch), "mlx", or "torch"
+model_dir: "/path/to/target_dataset"          # must use the BASE model's tokens.json
+finetune_from: "/path/to/base/model.safetensors"
+resume_training: false                        # mutually exclusive with finetune_from
+gpu: true
+seed: 42
+
+# --- training ---
+batch_size: 32
+grad_accum: 1
+epochs: 3
+learning_rate: 3e-5         # ~10x lower than pretraining to avoid catastrophic forgetting
+weight_decay: 0.1
+lr_warmup: 100              # keep well below total training iterations
+dtype: "bfloat16"
+grad_checkpoint: false
+max_train_tokens: null
+
+# --- evaluation ---
+steps_per_report: 25
+steps_per_eval: 500
+max_eval_batches: 200
+max_test_batches: 200
+eval_test: true
+patience: 3
+
+# --- saving / resume ---
+output_dir: null            # defaults to <model_dir>/outputs (creates YYYY-MM-DD_<n> run folders)
+checkpoint_dir: null
+checkpoint_interval: 1000
+max_checkpoints: 1
