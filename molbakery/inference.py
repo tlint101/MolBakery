@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
 import contextlib
 import math
@@ -15,8 +16,8 @@ if TYPE_CHECKING:
     from molbakery.decoys import _DecoyPool
 import numpy as np
 import pandas as pd
-from rdkit import Chem, rdBase
-from rdkit.Chem import Descriptors
+from rdkit import Chem, DataStructs, rdBase
+from rdkit.Chem import Descriptors, rdFingerprintGenerator
 from tqdm import tqdm
 from tokenizers import Tokenizer
 from molbakery.backends import (
@@ -621,6 +622,17 @@ class MolBakery:
         query_smiles: str | None = None,
         frag_smiles: tuple[str, str] | None = None,
         frag_heavy_atoms: int | None = None,
+        apply_filters: bool = True,
+        compute_descriptors: bool = True,
+        print_summary: bool = True,
+        cap_batch_size: bool = True,
+        seen: set[str] | None = None,
+        exclude_smiles: str | None = None,
+        min_tanimoto: float | None = None,
+        ref_fp: Any = None,
+        fp_gen: Any = None,
+        stats_out: dict[str, int] | None = None,
+        pbar: Any = None,
     ) -> list[dict[str, Any]]:
         """
         Unified batched generation + strict SAFE decode + dedup + filter loop shared by
@@ -642,7 +654,7 @@ class MolBakery:
                 )
 
         rows: list[dict[str, Any]] = []
-        seen: set[str] = set()
+        seen_set: set[str] = set() if seen is None else seen
         rejected: dict[str, int] = {}
         funnel = {
             "generated": 0,
@@ -653,31 +665,35 @@ class MolBakery:
             "disconnected": 0,
             "dummy": 0,
             "acyclic": 0,
+            "excluded": 0,
             "duplicate": 0,
             "filtered": 0,
             "kept": 0,
         }
 
         if n_mols == 0 or max_attempts == 0:
-            self.last_generation_report = {
-                "task": summary_task,
-                "n_requested": n_mols,
-                "attempts": 0,
-                "elapsed_s": 0.0,
-                "mols_per_sec": 0.0,
-                "funnel": funnel,
-                "rejected": {},
-                "int_div1": None,
-                "mean_pairwise_tanimoto": None,
-                "unique_scaffolds": 0 if summary_task == "bake" else None,
-                "properties": {},
-            }
+            if print_summary:
+                self.last_generation_report = {
+                    "task": summary_task,
+                    "n_requested": n_mols,
+                    "attempts": 0,
+                    "elapsed_s": 0.0,
+                    "mols_per_sec": 0.0,
+                    "funnel": funnel,
+                    "rejected": {},
+                    "int_div1": None,
+                    "mean_pairwise_tanimoto": None,
+                    "unique_scaffolds": 0 if summary_task == "bake" else None,
+                    "properties": {},
+                }
+            if stats_out is not None:
+                stats_out.update(funnel)
             return rows
 
         # Auto-cap batch size for small n_mols while keeping headroom for invalid/filter rejections;
         # greedy decoding on a stateless native Transformer is deterministic per distinct prompt:
         # 1 lane per prompt, at most len(prompt_specs) attempts.
-        eff_batch_size = _effective_batch_size(batch_size, n_mols)
+        eff_batch_size = _effective_batch_size(batch_size, n_mols) if cap_batch_size else batch_size
         eff_max_attempts = max_attempts
         if temp == 0 and self._is_native_model():
             eff_batch_size = 1
@@ -697,7 +713,7 @@ class MolBakery:
             cur_prefix: str,
             cur_label: str | None,
         ) -> None:
-            batch_kept: list[tuple[str, Chem.Mol, dict[str, Any]]] = []
+            batch_kept: list[tuple[str, Chem.Mol, dict[str, Any], float | None]] = []
             with rdBase.BlockLogs():
                 for raw_string, finished in zip(raw_batch, finished_flags):
                     if len(rows) + len(batch_kept) >= n_mols:
@@ -745,7 +761,13 @@ class MolBakery:
                         continue
 
                     canonical = Chem.MolToSmiles(mol, canonical=True)
-                    if canonical in seen:
+                    if exclude_smiles is not None and canonical == exclude_smiles:
+                        funnel["excluded"] += 1
+                        if verbose:
+                            print(f"[Filtered: ExactQuery] {canonical}")
+                        continue
+
+                    if canonical in seen_set:
                         funnel["duplicate"] += 1
                         if verbose:
                             print(f"[Duplicate] {canonical}")
@@ -756,42 +778,61 @@ class MolBakery:
                         if (min_heavy_atoms is not None and n_heavy < min_heavy_atoms) or (
                             max_heavy_atoms is not None and n_heavy > max_heavy_atoms
                         ):
-                            seen.add(canonical)
+                            seen_set.add(canonical)
                             funnel["filtered"] += 1
                             rejected["LinkerLength"] = rejected.get("LinkerLength", 0) + 1
                             if verbose:
                                 print(f"[Filtered: LinkerLength] {canonical}")
                             continue
 
+                    tanimoto_val: float | None = None
+                    if ref_fp is not None and fp_gen is not None:
+                        tanimoto_val = float(DataStructs.TanimotoSimilarity(ref_fp, fp_gen.GetFingerprint(mol)))
+                        if min_tanimoto is not None and tanimoto_val < (float(min_tanimoto) - 1e-12):
+                            seen_set.add(canonical)
+                            funnel["filtered"] += 1
+                            rejected["MinTanimoto"] = rejected.get("MinTanimoto", 0) + 1
+                            if verbose:
+                                print(f"[Filtered: MinTanimoto={tanimoto_val:.3f}] {canonical}")
+                            continue
+
                     # Compute only rule-required descriptors during gating, then reuse them in batch descriptors
                     desc_cache: dict[str, Any] = {}
-                    ok, failed = passes_filters(mol, self.filters, desc_out=desc_cache)
-                    if not ok:
-                        seen.add(canonical)
-                        funnel["filtered"] += 1
-                        rejected[failed] = rejected.get(failed, 0) + 1
-                        if verbose:
-                            print(f"[Filtered: {failed}] {canonical}")
-                        continue
+                    if apply_filters:
+                        ok, failed = passes_filters(mol, self.filters, desc_out=desc_cache)
+                        if not ok:
+                            seen_set.add(canonical)
+                            funnel["filtered"] += 1
+                            rejected[failed] = rejected.get(failed, 0) + 1
+                            if verbose:
+                                print(f"[Filtered: {failed}] {canonical}")
+                            continue
 
-                    seen.add(canonical)
-                    batch_kept.append((canonical, mol, desc_cache))
+                    seen_set.add(canonical)
+                    batch_kept.append((canonical, mol, desc_cache, tanimoto_val))
                     if verbose:
                         print(f"[Success] {canonical}")
 
             if not batch_kept:
                 return
 
-            if use_batch_descriptors:
+            if not compute_descriptors:
+                for canonical, mol, _, tan_val in batch_kept:
+                    row_dict: dict[str, Any] = {"smiles": canonical}
+                    if tan_val is not None:
+                        row_dict["tanimoto"] = tan_val
+                    rows.append(row_dict)
+                    added_mols.append(mol)
+            elif use_batch_descriptors:
                 desc_list = calculate_descriptors_batch(
-                    [m for _, m, _ in batch_kept],
-                    precomputed=[dc for _, _, dc in batch_kept],
+                    [m for _, m, _, _ in batch_kept],
+                    precomputed=[dc for _, _, dc, _ in batch_kept],
                 )
-                for (canonical, mol, _), desc_dict in zip(batch_kept, desc_list):
+                for (canonical, mol, _, _), desc_dict in zip(batch_kept, desc_list):
                     rows.append({"smiles": canonical, **desc_dict, **filter_flags})
                     added_mols.append(mol)
             else:
-                for canonical, mol, desc_cache in batch_kept:
+                for canonical, mol, desc_cache, _ in batch_kept:
                     rows.append(self._row(canonical, mol, precomputed=desc_cache))
                     added_mols.append(mol)
 
@@ -799,9 +840,10 @@ class MolBakery:
             funnel["kept"] += n_added
             if cur_label is not None:
                 prompt_hits[cur_label] = prompt_hits.get(cur_label, 0) + n_added
-            pbar.update(n_added)
+            active_pbar.update(n_added)
 
-        pbar = tqdm(total=n_mols, desc=desc, disable=verbose)
+        own_pbar = pbar is None
+        active_pbar = tqdm(total=n_mols, desc=desc, disable=verbose) if own_pbar else pbar
         try:
             with ThreadPoolExecutor(max_workers=1) as executor:
                 pending_future: Future[None] | None = None
@@ -838,25 +880,29 @@ class MolBakery:
                 if pending_future is not None:
                     pending_future.result()
         finally:
-            pbar.close()
+            if own_pbar:
+                active_pbar.close()
 
         elapsed = time.perf_counter() - t0
         funnel["generated"] = generated_total
 
-        self.last_generation_report = self._finalize_generation_summary(
-            task=summary_task,
-            n_requested=n_mols,
-            attempts=attempts,
-            elapsed_s=elapsed,
-            funnel=funnel,
-            rejected=rejected,
-            added_rows=rows,
-            added_mols=added_mols,
-            query_smiles=query_smiles,
-            frag_smiles=frag_smiles,
-            frag_heavy_atoms=frag_heavy_atoms,
-            prompt_hits=prompt_hits if len(prompt_hits) > 1 else None,
-        )
+        if print_summary:
+            self.last_generation_report = self._finalize_generation_summary(
+                task=summary_task,
+                n_requested=n_mols,
+                attempts=attempts,
+                elapsed_s=elapsed,
+                funnel=funnel,
+                rejected=rejected,
+                added_rows=rows,
+                added_mols=added_mols,
+                query_smiles=query_smiles,
+                frag_smiles=frag_smiles,
+                frag_heavy_atoms=frag_heavy_atoms,
+                prompt_hits=prompt_hits if len(prompt_hits) > 1 else None,
+            )
+        if stats_out is not None:
+            stats_out.update(funnel)
         return rows
 
     @staticmethod
@@ -1682,6 +1728,264 @@ class MolBakery:
         )
         self.last_decoy_report = report
         return decoys_df
+
+    @staticmethod
+    def _slice_safe_for_proof(
+        smiles: str,
+        *,
+        slicer: str = "brics",
+        max_attachments: int = 2,
+        min_keep_fraction: float = 0.5,
+    ) -> list[dict[str, Any]]:
+        """
+        Encode one molecule with SAFE and build leave-one-fragment-out SAFE prefix prompts.
+        Fragments with 1 open attachment digit produce R-group swaps; 2 open digits produce
+        linker swaps. Automatically falls back from ``slicer='brics'`` to ``'mmpa'`` when BRICS
+        finds no cleavable bonds.
+        """
+        import safe
+
+        if not isinstance(smiles, str) or not smiles.strip():
+            raise ValueError(f"Expected a single valid connected SMILES, got: {smiles!r}")
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None or mol.GetNumAtoms() == 0 or len(Chem.GetMolFrags(mol)) > 1:
+            raise ValueError(f"Expected a single valid connected SMILES, got: {smiles!r}")
+
+        if not isinstance(slicer, str) or slicer.lower() not in safe.SAFEConverter.SUPPORTED_SLICERS:
+            raise ValueError(
+                f"Unknown SAFE slicer {slicer!r}; choose from {list(safe.SAFEConverter.SUPPORTED_SLICERS)}."
+            )
+        slicer_key = slicer.lower()
+        total_heavy = mol.GetNumHeavyAtoms()
+
+        def _encode_fragments(slicer_name: str) -> list[str]:
+            try:
+                encoded = safe.encode(mol, canonical=True, slicer=slicer_name)
+            except safe.SAFEFragmentationError:
+                return []
+            parts = encoded.split(".")
+            return parts if len(parts) >= 2 else []
+
+        frags = _encode_fragments(slicer_key)
+        if not frags and slicer_key == "brics":
+            frags = _encode_fragments("mmpa")
+        if not frags:
+            return []
+
+        cuts: list[dict[str, Any]] = []
+        seen_prefixes: set[str] = set()
+        ring_tok_pat = re.compile(r"([=#/\\]?)(%\d{2}|\d)")
+
+        for i, frag in enumerate(frags):
+            # Odd-count ring digits inside `frag` are open inter-fragment attachment points;
+            # even-count digits are closed internal rings.
+            stripped = re.sub(r"\[[^\]]*\]", "", frag)
+            counts = Counter(re.findall(r"%\d{2}|\d", stripped))
+            open_nums = {tok for tok, c in counts.items() if c % 2 == 1}
+            n_att = len(open_nums)
+            if n_att == 0 or n_att > max_attachments:
+                continue
+
+            parts = re.split(r"(\[[^\]]*\])", frag)
+            for p_idx in range(0, len(parts), 2):
+                parts[p_idx] = ring_tok_pat.sub(
+                    lambda m: f"({m.group(1)}*)" if m.group(2) in open_nums else m.group(0),
+                    parts[p_idx],
+                )
+            frag_mol = Chem.MolFromSmiles("".join(parts))
+            if frag_mol is None:
+                continue
+            frag_heavy = sum(1 for a in frag_mol.GetAtoms() if a.GetAtomicNum() > 1)
+            if (total_heavy - frag_heavy) / total_heavy < min_keep_fraction:
+                continue
+
+            prefix = ".".join(f for j, f in enumerate(frags) if j != i) + "."
+            if prefix in seen_prefixes:
+                continue
+            seen_prefixes.add(prefix)
+
+            cuts.append(
+                {
+                    "prefix": prefix,
+                    "replaced_fragment": Chem.MolToSmiles(frag_mol, canonical=True),
+                    "edit_type": "r_group" if n_att == 1 else "linker",
+                    "n_attachments": n_att,
+                }
+            )
+        return cuts
+
+    def proof(
+        self,
+        smiles: str,
+        n_per_cut: int = 64,
+        max_attempts: int = 50,
+        batch_size: int = 128,
+        temp: float = 1.0,
+        slicer: str = "brics",
+        include_linkers: bool = True,
+        min_keep_fraction: float = 0.5,
+        tanimoto_cutoff: float = 0.5,
+        verbose: bool = False,
+    ) -> pd.DataFrame:
+        """
+        Generate SAFE matched-molecular-pair (MMP) analogs around one query molecule for hit expansion,
+        docking sensitivity checks, or counterfactual ML/DL analysis.
+
+        Encodes the SMILES string into a SAFE string and drops one fragment at a time (1-attachment
+        R-groups and, when ``include_linkers=True``, 2-attachment internal linkers). The resulting
+        SAFE prefix is then completed with the loaded MolBakery model and decoded back to canonical
+        SMILES strings. Duplicate analogs, regenerated copies of the query molecule, and analogs
+        below ``tanimoto_cutoff`` (ECFP4, 2048-bit) are filtered during generation, and remaining
+        analogs are ranked by ECFP4 Tanimoto similarity. All ``self.filters`` (structural alert
+        catalogs and property rules) are ignored. Returned analogs are unassayed and not presumed
+        inactive or property-matched.
+
+        :param smiles: str
+            Single valid connected query molecule SMILES (e.g., an active hit or a predicted
+            inactive whose local neighborhood you want to probe).
+        :param n_per_cut: int
+            Target number of unique valid analogs to generate per SAFE fragment cut.
+        :param max_attempts: int
+            Maximum number of generation batches per cut before stopping.
+        :param batch_size: int
+            Number of completions generated in parallel per batch (used uncapped per cut to
+            maximize hit rate on harder SAFE cuts).
+        :param temp: float
+            Sampling temperature (default ``1.0``). Higher temp may give more unique molecules.
+        :param slicer: str
+            SAFE fragmentation slicer passed to ``safe.encode`` (default ``"brics"``, matching
+            MolBakery pretraining, with automatic fallback to ``"mmpa"`` if BRICS finds no cuts;
+            also supports ``"mmpa"``, ``"rotatable"``, ``"recap"``, ``"hr"``, ``"attach"``).
+        :param include_linkers: bool
+            When True (default), swap both 1-attachment R-groups and 2-attachment internal linkers;
+            when False, swap 1-attachment terminal R-groups only.
+        :param min_keep_fraction: float
+            Minimum fraction of the query molecule's heavy atoms that must remain fixed in the
+            unmodified SAFE prefix (in ``[0.0, 1.0]``, default ``0.5``) to avoid scaffold hops.
+        :param tanimoto_cutoff: float
+            Minimum required ECFP4 (Morgan radius 2, 2048-bit) Tanimoto similarity to the query
+            molecule (in ``[0.0, 1.0]``, default ``0.5``). Pass ``0.0`` to disable the cutoff.
+        :param verbose: bool
+            Print per-candidate generation status messages.
+        :return: pd.DataFrame
+            One row per unique local analog sorted by ``tanimoto`` descending, with columns
+            ``smiles``, ``edit_type`` (``"r_group"`` or ``"linker"``), ``replaced_fragment``, and
+            ``tanimoto`` (ECFP4 vs. query). Returns a schema-preserving empty DataFrame if no cuts
+            or analogs are produced.
+        """
+        self._require_loaded()
+        self._ensure_tokenizer()
+
+        n_per_cut = _validate_non_negative_int(n_per_cut, "n_per_cut")
+        max_attempts = _validate_non_negative_int(max_attempts, "max_attempts")
+        batch_size = _validate_positive_int(batch_size, "batch_size")
+        temp = _validate_temp(temp)
+        if (
+            isinstance(min_keep_fraction, bool)
+            or not isinstance(min_keep_fraction, (int, float))
+            or not math.isfinite(min_keep_fraction)
+            or not (0.0 <= float(min_keep_fraction) <= 1.0)
+        ):
+            raise ValueError(f"min_keep_fraction must be a finite number in [0.0, 1.0], got {min_keep_fraction!r}")
+        if (
+            isinstance(tanimoto_cutoff, bool)
+            or not isinstance(tanimoto_cutoff, (int, float))
+            or not math.isfinite(tanimoto_cutoff)
+            or not (0.0 <= float(tanimoto_cutoff) <= 1.0)
+        ):
+            raise ValueError(f"min_tanimoto must be a finite number in [0.0, 1.0], got {tanimoto_cutoff!r}")
+
+        if not isinstance(smiles, str) or not smiles.strip():
+            raise ValueError(f"Expected a single valid connected SMILES, got: {smiles!r}")
+        query_mol = Chem.MolFromSmiles(smiles)
+        if query_mol is None or query_mol.GetNumAtoms() == 0 or len(Chem.GetMolFrags(query_mol)) > 1:
+            raise ValueError(f"Expected a single valid connected SMILES, got: {smiles!r}")
+        query_can = Chem.MolToSmiles(query_mol, canonical=True)
+
+        proof_cols = ["smiles", "edit_type", "replaced_fragment", "tanimoto"]
+        cuts = self._slice_safe_for_proof(
+            query_can,
+            slicer=slicer,
+            max_attachments=2 if include_linkers else 1,
+            min_keep_fraction=float(min_keep_fraction),
+        )
+        if not cuts or n_per_cut == 0 or max_attempts == 0:
+            return pd.DataFrame(columns=proof_cols)
+
+        cut_prompts = []
+        for cut in cuts:
+            prompt_ids = [self._start_id] + self.tokenizer.encode(cut["prefix"]).ids
+            if len(prompt_ids) < self.context_size:
+                cut_prompts.append((cut, prompt_ids))
+        if not cut_prompts:
+            return pd.DataFrame(columns=proof_cols)
+
+        mfg = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
+        q_fp = mfg.GetFingerprint(query_mol)
+        min_tan = float(tanimoto_cutoff)
+
+        frames: list[pd.DataFrame] = []
+        shared_seen: set[str] = set()
+        exact_regen_hits = 0
+        exact_regen_cuts = 0
+        pbar = tqdm(total=len(cut_prompts) * n_per_cut, desc="Proof", disable=verbose)
+        try:
+            for cut, prompt_ids in cut_prompts:
+                cut_stats: dict[str, int] = {}
+                rows = self._generate_candidates(
+                    n_mols=n_per_cut,
+                    max_attempts=max_attempts,
+                    batch_size=batch_size,
+                    temp=temp,
+                    verbose=verbose,
+                    desc="Proof",
+                    prompt_ids=prompt_ids,
+                    safe_prefix=cut["prefix"],
+                    summary_task="proof",
+                    apply_filters=False,
+                    compute_descriptors=False,
+                    print_summary=False,
+                    cap_batch_size=False,
+                    seen=shared_seen,
+                    exclude_smiles=query_can,
+                    min_tanimoto=min_tan if min_tan > 0.0 else None,
+                    ref_fp=q_fp,
+                    fp_gen=mfg,
+                    stats_out=cut_stats,
+                    pbar=pbar,
+                )
+                hits = cut_stats.get("excluded", 0)
+                if hits > 0:
+                    exact_regen_hits += hits
+                    exact_regen_cuts += 1
+                if rows:
+                    frames.append(
+                        pd.DataFrame(
+                            {
+                                "smiles": [r["smiles"] for r in rows],
+                                "edit_type": cut["edit_type"],
+                                "replaced_fragment": cut["replaced_fragment"],
+                                "tanimoto": [r["tanimoto"] for r in rows],
+                            }
+                        )
+                    )
+        finally:
+            pbar.close()
+
+        if exact_regen_hits > 0:
+            time_word = "time" if exact_regen_hits == 1 else "times"
+            print(
+                f"Regenerated query molecule {exact_regen_hits} {time_word} "
+                f"across {exact_regen_cuts}/{len(cut_prompts)} cuts and filtered"
+            )
+        else:
+            print("Regenerated query molecule 0 times")
+
+        if not frames:
+            return pd.DataFrame(columns=proof_cols)
+
+        out = pd.concat(frames, ignore_index=True)
+        return out.sort_values("tanimoto", ascending=False, kind="mergesort").reset_index(drop=True)
 
     def _prep_linker_prompt_variants(
         self,
