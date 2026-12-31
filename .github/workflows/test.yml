@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    name: Smoke (${{ matrix.backend }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [torch, mlx]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package (${{ matrix.backend }})
+        run: |
+          python -m pip install --upgrade pip
+          if [ "${{ matrix.backend }}" = "torch" ]; then
+            pip install torch --index-url https://download.pytorch.org/whl/cpu
+            pip install ".[torch]"
+          else
+            pip install "mlx[cpu]"
+            pip install .
+          fi
+
+      - name: Run smoke tests
+        env:
+          MOLBAKERY_TEST_BACKEND: ${{ matrix.backend }}
+        run: python -P tests/test_smoke.py -v
