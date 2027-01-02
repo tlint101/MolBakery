@@ -166,12 +166,12 @@ def _resolve_hf_target(spec: str | None) -> tuple[str, str] | None:
 
 
 def _download_hf_file(
-    repo_id: str,
-    filename: str,
-    dest_path: Path,
-    *,
-    hf_token: str | bool | None = None,
-    verbose: bool = False,
+        repo_id: str,
+        filename: str,
+        dest_path: Path,
+        *,
+        hf_token: str | bool | None = None,
+        verbose: bool = False,
 ) -> Path:
     """
     Download a single file from Hugging Face directly to ``dest_path`` using a temporary staging
@@ -220,15 +220,15 @@ def _download_hf_file(
 
 class MolBakery:
     def __init__(
-        self,
-        model_path: str | Path | None = None,
-        token_path: str | Path | None = None,
-        filters: str | list[str] | None = "PAINS",
-        backend: str = "auto",
-        *,
-        model_dir: str | Path | None = None,
-        hf_token: str | bool | None = None,
-        verbose: bool = True,
+            self,
+            model_path: str | Path | None = None,
+            token_path: str | Path | None = None,
+            filters: str | list[str] | None = "PAINS",
+            backend: str = "auto",
+            *,
+            model_dir: str | Path | None = None,
+            hf_token: str | bool | None = None,
+            verbose: bool = True,
     ):
         """
         :param model_path: str | Path | None
@@ -347,6 +347,15 @@ class MolBakery:
                     hf_token=self._hf_token,
                     verbose=verbose,
                 )
+                try:
+                    from huggingface_hub import get_hf_file_metadata, hf_hub_url
+
+                    get_hf_file_metadata(
+                        url=hf_hub_url(repo_id=self._hf_repo_id, filename="config.json"),
+                        token=self._hf_token,
+                    )
+                except Exception:
+                    pass
             if not token_file.is_file():
                 _download_hf_file(
                     self._hf_repo_id,
@@ -401,10 +410,10 @@ class MolBakery:
             dev_mod = type(device).__module__
             dev_key = str(device).strip().lower() if isinstance(device, str) else ""
             is_torch_device_hint = (
-                dev_mod == "torch"
-                or dev_mod.startswith("torch.")
-                or dev_key in ("mps", "mps:0", "cuda")
-                or dev_key.startswith("cuda:")
+                    dev_mod == "torch"
+                    or dev_mod.startswith("torch.")
+                    or dev_key in ("mps", "mps:0", "cuda")
+                    or dev_key.startswith("cuda:")
             )
             if is_torch_device_hint and _is_module_available("torch"):
                 requested_backend = "torch"
@@ -491,10 +500,10 @@ class MolBakery:
 
     @staticmethod
     def _concat_stub_tokens(
-        current_tokens: Any,
-        next_tokens: Any,
-        next_vals: list[list[int]],
-        arr_kind: str,
+            current_tokens: Any,
+            next_tokens: Any,
+            next_vals: list[list[int]],
+            arr_kind: str,
     ) -> Any:
         """Append sampled next_tokens [B, 1] onto current_tokens [B, T] matching the stub array library."""
         next_mod = type(next_tokens).__module__
@@ -519,11 +528,11 @@ class MolBakery:
         return np.concatenate([current_tokens, nt], axis=1)
 
     def _generate_batch(
-        self,
-        batch_size: int,
-        temp: float,
-        prompt_ids: list[int] | None = None,
-        return_finished: bool = False,
+            self,
+            batch_size: int,
+            temp: float,
+            prompt_ids: list[int] | None = None,
+            return_finished: bool = False,
     ) -> list[str] | tuple[list[str], list[bool]]:
         """
         Generate one batch of raw SAFE completions, sampling until every sequence emits <END>
@@ -559,8 +568,8 @@ class MolBakery:
         if self._is_native_model():
             # Avoid per-token wrapper dispatch unless _sample_next_tokens was overridden/monkeypatched.
             use_native_sampler = (
-                type(self)._sample_next_tokens is _DEFAULT_SAMPLE_NEXT_TOKENS
-                and "_sample_next_tokens" not in self.__dict__
+                    type(self)._sample_next_tokens is _DEFAULT_SAMPLE_NEXT_TOKENS
+                    and "_sample_next_tokens" not in self.__dict__
             )
             batch_generated_tokens, finished_mask = self._backend_mod.generate_batch(
                 self.model,
@@ -603,36 +612,36 @@ class MolBakery:
         return decoded
 
     def _generate_candidates(
-        self,
-        *,
-        n_mols: int,
-        max_attempts: int,
-        batch_size: int,
-        temp: float,
-        verbose: bool,
-        desc: str,
-        summary_task: str,
-        prompt_specs: list[tuple[list[int], str]] | None = None,
-        prompt_ids: list[int] | None = None,
-        safe_prefix: str = "",
-        require_ring: bool = False,
-        min_heavy_atoms: int | None = None,
-        max_heavy_atoms: int | None = None,
-        prompt_labels: list[str] | None = None,
-        query_smiles: str | None = None,
-        frag_smiles: tuple[str, str] | None = None,
-        frag_heavy_atoms: int | None = None,
-        apply_filters: bool = True,
-        compute_descriptors: bool = True,
-        print_summary: bool = True,
-        cap_batch_size: bool = True,
-        seen: set[str] | None = None,
-        exclude_smiles: str | None = None,
-        min_tanimoto: float | None = None,
-        ref_fp: Any = None,
-        fp_gen: Any = None,
-        stats_out: dict[str, int] | None = None,
-        pbar: Any = None,
+            self,
+            *,
+            n_mols: int,
+            max_attempts: int,
+            batch_size: int,
+            temp: float,
+            verbose: bool,
+            desc: str,
+            summary_task: str,
+            prompt_specs: list[tuple[list[int], str]] | None = None,
+            prompt_ids: list[int] | None = None,
+            safe_prefix: str = "",
+            require_ring: bool = False,
+            min_heavy_atoms: int | None = None,
+            max_heavy_atoms: int | None = None,
+            prompt_labels: list[str] | None = None,
+            query_smiles: str | None = None,
+            frag_smiles: tuple[str, str] | None = None,
+            frag_heavy_atoms: int | None = None,
+            apply_filters: bool = True,
+            compute_descriptors: bool = True,
+            print_summary: bool = True,
+            cap_batch_size: bool = True,
+            seen: set[str] | None = None,
+            exclude_smiles: str | None = None,
+            min_tanimoto: float | None = None,
+            ref_fp: Any = None,
+            fp_gen: Any = None,
+            stats_out: dict[str, int] | None = None,
+            pbar: Any = None,
     ) -> list[dict[str, Any]]:
         """
         Unified batched generation + strict SAFE decode + dedup + filter loop shared by
@@ -708,10 +717,10 @@ class MolBakery:
         t0 = time.perf_counter()
 
         def _process_batch(
-            raw_batch: list[str],
-            finished_flags: list[bool],
-            cur_prefix: str,
-            cur_label: str | None,
+                raw_batch: list[str],
+                finished_flags: list[bool],
+                cur_prefix: str,
+                cur_label: str | None,
         ) -> None:
             batch_kept: list[tuple[str, Chem.Mol, dict[str, Any], float | None]] = []
             with rdBase.BlockLogs():
@@ -776,7 +785,7 @@ class MolBakery:
                     if min_heavy_atoms is not None or max_heavy_atoms is not None:
                         n_heavy = mol.GetNumHeavyAtoms()
                         if (min_heavy_atoms is not None and n_heavy < min_heavy_atoms) or (
-                            max_heavy_atoms is not None and n_heavy > max_heavy_atoms
+                                max_heavy_atoms is not None and n_heavy > max_heavy_atoms
                         ):
                             seen_set.add(canonical)
                             funnel["filtered"] += 1
@@ -918,20 +927,20 @@ class MolBakery:
         return float(arr.mean()), (float(arr.std(ddof=1)) if arr.size >= 2 else None)
 
     def _finalize_generation_summary(
-        self,
-        *,
-        task: str,
-        n_requested: int,
-        attempts: int,
-        elapsed_s: float,
-        funnel: dict[str, int],
-        rejected: dict[str, int],
-        added_rows: list[dict[str, Any]],
-        added_mols: list[Chem.Mol],
-        query_smiles: str | None = None,
-        frag_smiles: tuple[str, str] | None = None,
-        frag_heavy_atoms: int | None = None,
-        prompt_hits: dict[str, int] | None = None,
+            self,
+            *,
+            task: str,
+            n_requested: int,
+            attempts: int,
+            elapsed_s: float,
+            funnel: dict[str, int],
+            rejected: dict[str, int],
+            added_rows: list[dict[str, Any]],
+            added_mols: list[Chem.Mol],
+            query_smiles: str | None = None,
+            frag_smiles: tuple[str, str] | None = None,
+            frag_heavy_atoms: int | None = None,
+            prompt_hits: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         """Compute, store (self.last_generation_report), and print a compact generation summary."""
         kept = len(added_mols)
@@ -1006,7 +1015,8 @@ class MolBakery:
             core_q, core_mw, core_logp, _ = _prep_core_query(query_smiles)
             preserved = sum(1 for m in added_mols if core_q is not None and m.HasSubstructMatch(core_q))
             dmw = (
-                self._summarize_numeric([r["MW"] - core_mw for r in added_rows if isinstance(r.get("MW"), (int, float))])
+                self._summarize_numeric(
+                    [r["MW"] - core_mw for r in added_rows if isinstance(r.get("MW"), (int, float))])
                 if core_mw is not None
                 else None
             )
@@ -1036,12 +1046,12 @@ class MolBakery:
             qa, _, _, ra = _prep_core_query(frag_smiles[0])
             qb, _, _, rb = _prep_core_query(frag_smiles[1])
             same_core = (
-                qa is not None
-                and qb is not None
-                and (
-                    frag_smiles[0] == frag_smiles[1]
-                    or Chem.MolToSmiles(qa, canonical=True) == Chem.MolToSmiles(qb, canonical=True)
-                )
+                    qa is not None
+                    and qb is not None
+                    and (
+                            frag_smiles[0] == frag_smiles[1]
+                            or Chem.MolToSmiles(qa, canonical=True) == Chem.MolToSmiles(qb, canonical=True)
+                    )
             )
 
             def _preserves_both(m: Chem.Mol) -> bool:
@@ -1056,7 +1066,7 @@ class MolBakery:
                     return any(
                         s1.isdisjoint(s2)
                         for idx_a, s1 in enumerate(match_sets)
-                        for s2 in match_sets[idx_a + 1 :]
+                        for s2 in match_sets[idx_a + 1:]
                     )
                 return m.HasSubstructMatch(qa) and m.HasSubstructMatch(qb)
 
@@ -1096,7 +1106,8 @@ class MolBakery:
             print(f"  Diversity      : {div_str}")
 
             prop_parts = []
-            for label, key, fmt in (("MW", "MW", ".1f"), ("LogP", "LogP", ".2f"), ("QED", "QED", ".2f"), ("SA_Score", "SA_Score", ".2f")):
+            for label, key, fmt in (("MW", "MW", ".1f"), ("LogP", "LogP", ".2f"), ("QED", "QED", ".2f"),
+                                    ("SA_Score", "SA_Score", ".2f")):
                 st = prop_stats.get(key)
                 if st is not None:
                     s = f"{label} {st['mean']:{fmt}}"
@@ -1226,13 +1237,13 @@ class MolBakery:
         return counts
 
     def decorate(
-        self,
-        query: str,
-        n_mols: int = 5,
-        max_attempts: int = 100,
-        batch_size: int = 128,
-        temp: float = 0.7,
-        verbose: bool = False,
+            self,
+            query: str,
+            n_mols: int = 5,
+            max_attempts: int = 100,
+            batch_size: int = 128,
+            temp: float = 0.7,
+            verbose: bool = False,
     ):
         """
         Decorate input scaffold with batched KV-cached generation.
@@ -1369,16 +1380,16 @@ class MolBakery:
         return prompt, targets
 
     def assemble(
-        self,
-        frag_a: str,
-        frag_b: str,
-        n_mols: int = 5,
-        max_attempts: int = 100,
-        batch_size: int = 128,
-        temp: float = 0.7,
-        min_linker_atoms: int | None = None,
-        max_linker_atoms: int | None = None,
-        verbose: bool = False,
+            self,
+            frag_a: str,
+            frag_b: str,
+            n_mols: int = 5,
+            max_attempts: int = 100,
+            batch_size: int = 128,
+            temp: float = 0.7,
+            min_linker_atoms: int | None = None,
+            max_linker_atoms: int | None = None,
+            verbose: bool = False,
     ):
         """
         Generate a linker between two fragments with wildcards using batched KV-cached generation.
@@ -1412,9 +1423,9 @@ class MolBakery:
         if max_linker_atoms is not None:
             max_linker_atoms = _validate_non_negative_int(max_linker_atoms, "max_linker_atoms")
         if (
-            min_linker_atoms is not None
-            and max_linker_atoms is not None
-            and min_linker_atoms > max_linker_atoms
+                min_linker_atoms is not None
+                and max_linker_atoms is not None
+                and min_linker_atoms > max_linker_atoms
         ):
             raise ValueError(
                 f"min_linker_atoms ({min_linker_atoms}) cannot exceed max_linker_atoms ({max_linker_atoms})"
@@ -1459,15 +1470,15 @@ class MolBakery:
         return self._to_frame(rows, warn_empty=(n_mols > 0))
 
     def _sample_smiles_chunk(
-        self,
-        n_mols: int,
-        batch_size: int = 128,
-        temp: float = 1.0,
-        max_attempts: int | None = None,
-        seen_smiles: set[str] | None = None,
-        uncharge: bool = True,
-        verbose: bool = False,
-        pbar: Any = None,
+            self,
+            n_mols: int,
+            batch_size: int = 128,
+            temp: float = 1.0,
+            max_attempts: int | None = None,
+            seen_smiles: set[str] | None = None,
+            uncharge: bool = True,
+            verbose: bool = False,
+            pbar: Any = None,
     ) -> tuple[list[str], list[Chem.Mol], int]:
         """
         Lightweight raw sampler built directly on _generate_batch() for decoy pool generation.
@@ -1588,33 +1599,33 @@ class MolBakery:
         return smiles_out, mols_out, generated_total
 
     def char(
-        self,
-        actives: str | Path | Sequence[str] | set[str] | pd.Series | pd.DataFrame,
-        n_decoys: int = 50,
-        max_tanimoto: float = 0.25,
-        fp_radius: int = 2,
-        fp_bits: int = 2048,
-        match_props: Sequence[str] | None = None,
-        include_sa: bool = True,
-        property_windows: dict[str, float] | None = None,
-        exclude_scaffolds: bool = True,
-        exclude_smiles: str | Path | Sequence[str] | set[str] | pd.Series | pd.DataFrame | None = None,
-        diversity_cutoff: float | None = 0.6,
-        pool: _DecoyPool | str | Path | Sequence[str] | set[str] | pd.Series | pd.DataFrame | None = None,
-        save_pool: str | Path | None = None,
-        pool_size: int = 100_000,
-        top_up: bool = False,
-        batch_size: int = 128,
-        temp: float = 1.0,
-        max_widening_steps: int = 10,
-        widening_rate: float = 1.1,
-        seed: int | None = None,
-        smiles_col: str = "smiles",
-        uncharge: bool = True,
-        num_threads: int = 0,
-        output_dir: str | Path | None = None,
-        verbose: bool = True,
-        gpu: bool = True,
+            self,
+            actives: str | Path | Sequence[str] | set[str] | pd.Series | pd.DataFrame,
+            n_decoys: int = 50,
+            max_tanimoto: float = 0.25,
+            fp_radius: int = 2,
+            fp_bits: int = 2048,
+            match_props: Sequence[str] | None = None,
+            include_sa: bool = True,
+            property_windows: dict[str, float] | None = None,
+            exclude_scaffolds: bool = True,
+            exclude_smiles: str | Path | Sequence[str] | set[str] | pd.Series | pd.DataFrame | None = None,
+            diversity_cutoff: float | None = 0.6,
+            pool: _DecoyPool | str | Path | Sequence[str] | set[str] | pd.Series | pd.DataFrame | None = None,
+            save_pool: str | Path | None = None,
+            pool_size: int = 100_000,
+            top_up: bool = False,
+            batch_size: int = 128,
+            temp: float = 1.0,
+            max_widening_steps: int = 10,
+            widening_rate: float = 1.1,
+            seed: int | None = None,
+            smiles_col: str = "smiles",
+            uncharge: bool = True,
+            num_threads: int = 0,
+            output_dir: str | Path | None = None,
+            verbose: bool = True,
+            gpu: bool = True,
     ) -> pd.DataFrame:
         """
         Generate 2D property-matched, structurally dissimilar decoys for a set of active ligands.
@@ -1731,11 +1742,11 @@ class MolBakery:
 
     @staticmethod
     def _slice_safe_for_proof(
-        smiles: str,
-        *,
-        slicer: str = "brics",
-        max_attachments: int = 2,
-        min_keep_fraction: float = 0.5,
+            smiles: str,
+            *,
+            slicer: str = "brics",
+            max_attachments: int = 2,
+            min_keep_fraction: float = 0.5,
     ) -> list[dict[str, Any]]:
         """
         Encode one molecule with SAFE and build leave-one-fragment-out SAFE prefix prompts.
@@ -1815,17 +1826,17 @@ class MolBakery:
         return cuts
 
     def proof(
-        self,
-        smiles: str,
-        n_per_cut: int = 64,
-        max_attempts: int = 50,
-        batch_size: int = 128,
-        temp: float = 1.0,
-        slicer: str = "brics",
-        include_linkers: bool = True,
-        min_keep_fraction: float = 0.5,
-        tanimoto_cutoff: float = 0.5,
-        verbose: bool = False,
+            self,
+            smiles: str,
+            n_per_cut: int = 64,
+            max_attempts: int = 50,
+            batch_size: int = 128,
+            temp: float = 1.0,
+            slicer: str = "brics",
+            include_linkers: bool = True,
+            min_keep_fraction: float = 0.5,
+            tanimoto_cutoff: float = 0.5,
+            verbose: bool = False,
     ) -> pd.DataFrame:
         """
         Generate SAFE matched-molecular-pair (MMP) analogs around one query molecule for hit expansion,
@@ -1881,17 +1892,17 @@ class MolBakery:
         batch_size = _validate_positive_int(batch_size, "batch_size")
         temp = _validate_temp(temp)
         if (
-            isinstance(min_keep_fraction, bool)
-            or not isinstance(min_keep_fraction, (int, float))
-            or not math.isfinite(min_keep_fraction)
-            or not (0.0 <= float(min_keep_fraction) <= 1.0)
+                isinstance(min_keep_fraction, bool)
+                or not isinstance(min_keep_fraction, (int, float))
+                or not math.isfinite(min_keep_fraction)
+                or not (0.0 <= float(min_keep_fraction) <= 1.0)
         ):
             raise ValueError(f"min_keep_fraction must be a finite number in [0.0, 1.0], got {min_keep_fraction!r}")
         if (
-            isinstance(tanimoto_cutoff, bool)
-            or not isinstance(tanimoto_cutoff, (int, float))
-            or not math.isfinite(tanimoto_cutoff)
-            or not (0.0 <= float(tanimoto_cutoff) <= 1.0)
+                isinstance(tanimoto_cutoff, bool)
+                or not isinstance(tanimoto_cutoff, (int, float))
+                or not math.isfinite(tanimoto_cutoff)
+                or not (0.0 <= float(tanimoto_cutoff) <= 1.0)
         ):
             raise ValueError(f"min_tanimoto must be a finite number in [0.0, 1.0], got {tanimoto_cutoff!r}")
 
@@ -1988,12 +1999,12 @@ class MolBakery:
         return out.sort_values("tanimoto", ascending=False, kind="mergesort").reset_index(drop=True)
 
     def _prep_linker_prompt_variants(
-        self,
-        frag1: str,
-        frag2: str,
-        *,
-        prefer_multi_fragment: bool = False,
-        rotate: bool = True,
+            self,
+            frag1: str,
+            frag2: str,
+            *,
+            prefer_multi_fragment: bool = False,
+            rotate: bool = True,
     ) -> tuple[list[tuple[str, list[str]]], int]:
         """
         Build canonical, collision-free SAFE linker prompt(s) across contiguous and gapped attachment-digit
