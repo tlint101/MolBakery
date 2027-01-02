@@ -1,6 +1,6 @@
 [project]
 name = "molbakery"
-version = "0.1.0"
+version = "0.1.1"
 description = "Generate molecules, straight from the oven."
 authors = [{ name = "Tony Eight Lin" }]
 requires-python = ">=3.12"
@@ -43,6 +43,7 @@ dependencies = [
 Homepage = "https://github.com/tlint101/MolBakery"
 Repository = "https://github.com/tlint101/MolBakery"
 "Codeberg Mirror" = "https://codeberg.org/tlint101/MolBakery"
+Models = "https://huggingface.co/collections/Tlint101/molbakery"
 Issues = "https://github.com/tlint101/MolBakery/issues"
 
 [project.optional-dependencies]
